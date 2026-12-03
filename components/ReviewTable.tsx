@@ -4,6 +4,7 @@ import type { Level, RabDoc, RabRow, RowKind, Validation } from "@/lib/types";
 import { fmtRp } from "@/lib/format";
 import { NumInput } from "./NumInput";
 import { newId } from "@/lib/normalize";
+import { mult } from "@/lib/scopes";
 
 const BAR: Record<Level, string> = { ok: "border-l-emerald-500", warn: "border-l-amber-400", error: "border-l-red-500" };
 const DOT: Record<Level, string> = { ok: "bg-emerald-500", warn: "bg-amber-400", error: "bg-red-500" };
@@ -83,6 +84,9 @@ export function ReviewTable({ doc, v, onChange, onSnap, onShowPage }: {
                   </div>
                 ) : struct ? (
                   <div className="col-span-2 flex items-center justify-end gap-2 text-sm font-semibold tabular-nums md:col-span-5">
+                    <label className="flex items-center gap-1 text-xs font-normal text-slate-500">× pengali
+                      <span className="w-16"><NumInput label="Pengali ruang" value={mult(r)} onFocus={onSnap} onCommit={(n) => patch(r.id, { multiplier: n && n >= 1 ? Math.round(n) : 1 })} /></span>
+                    </label>
                     {r.printedTotal != null && <span className="text-xs font-normal text-slate-500">tercetak {fmtRp(r.printedTotal)}</span>}
                     <span>{fmtRp(v.sectionSums[r.id] ?? 0)}</span>
                   </div>

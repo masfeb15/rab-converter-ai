@@ -69,9 +69,29 @@ const d3 = emptyDoc("qadr", 1); d3.rows = normalizePage(qadr, 1); const v3 = val
 eq([v3.sectionSums[d3.rows[0].id], v3.sectionSums[d3.rows[2].id], v3.sectionSums[d3.rows[3].id]], [5882000, 14000, 14000], "hierarki: section & group dijumlah benar");
 eq(v3.byRow[d3.rows[2].id].level, "ok", "hierarki: subtotal section II cocok");
 
+// --- Kaliwates penuh: 4 bagian, R. OK MINOR dicetak sebagai "3 R.OK MINOR" (rincian sekali) ---
+const room = (name: string, total: number, printed = total) => [
+  { kind: "section", no: "x", desc: name, printed_total: printed }, it("", "isi", 1, "ls", total, total),
+];
+const full: AiPageResult = { rows: [
+  ...room("R. OK MAYOR", 32305255), ...room("R. OK MINOR", 29228952), { kind: "note", desc: "TOTAL PEKERJAAN 3 R.OK MINOR" },
+  ...room("R. OK MATA", 29228952), ...room("R. OK GENERAL", 31875757),
+], grand_total: 181096820, ppn: 19920650, after_ppn: 201017470 };
+const d4 = emptyDoc("kaliwates-full", 2); d4.rows = normalizePage(full, 1); mergePrinted(d4, full);
+let v4 = validate(d4);
+eq(v4.grandComputed, 122638916, "Kaliwates penuh: tanpa pengali = 122.638.916");
+eq(v4.grand.length, 1, "Kaliwates penuh: selisih ke total tercetak ditandai");
+eq(v4.suggestions.map((x) => [x.title.replace(/^x /, ""), x.multiplier, x.fromText]), [["R. OK MINOR", 3, true], ["R. OK MATA", 3, false]], "saran pengali: MINOR x3 (cocok teks dokumen) di urutan pertama, MATA x3 sebagai alternatif");
+const minor = d4.rows.find((r) => r.desc === "R. OK MINOR")!;
+minor.multiplier = 3; v4 = validate(d4);
+eq(v4.grandComputed, 181096820, "setelah MINOR x3: total = 181.096.820 (sama dengan tercetak)");
+eq(v4.grand, [], "setelah MINOR x3: tidak ada selisih, PPN 11% dan total setelah PPN cocok");
+eq(v4.byRow[minor.id].level, "ok", "subtotal tercetak per-ruang tetap dianggap cocok setelah pengali");
+eq(v4.suggestions, [], "tidak ada saran lagi setelah cocok");
+
 // --- Excel ---
 (async () => {
-  const wb = await buildWorkbook(doc, validate(doc));
+  const wb = await buildWorkbook(d4, validate(d4));
   eq(wb.worksheets.map((w) => w.name), ["RAB DETAIL", "RINGKASAN", "HASIL OCR"], "Excel: 3 sheet");
   const buf = await wb.xlsx.writeBuffer();
   writeFileSync("/tmp/selftest.xlsx", Buffer.from(buf));

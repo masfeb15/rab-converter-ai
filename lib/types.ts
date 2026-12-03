@@ -20,6 +20,7 @@ export interface RabRow {
   price: number | null;
   total: number | null;  // total tercetak/terbaca (item). Dihitung ulang saat validasi.
   printedTotal: number | null; // subtotal tercetak untuk section/group
+  multiplier?: number;   // pengali section/group (mis. 3 ruang identik yang rinciannya dicetak sekali). Default 1
   page: number;          // halaman sumber (1-based)
   srcLine: number;       // urutan baris pada halaman sumber (1-based)
   confidence: number;    // 0..1 dari AI
@@ -42,11 +43,15 @@ export type Level = "ok" | "warn" | "error";
 export interface Issue { level: Level; message: string }
 export interface RowCheck { level: Level; issues: Issue[]; computed?: number }
 
+export interface MultiplierSuggestion { rowId: string; title: string; multiplier: number; fromText: boolean }
+
 export interface Validation {
   byRow: Record<string, RowCheck>;
-  sectionSums: Record<string, number>; // id section/group -> jumlah item di bawahnya
+  sectionSums: Record<string, number>; // id section/group -> nilai (sudah dikali pengali)
+  sectionBase: Record<string, number>; // id section/group -> jumlah sebelum pengali
   grandComputed: number;
   grand: Issue[];
+  suggestions: MultiplierSuggestion[];
   counts: { ok: number; warn: number; error: number };
 }
 

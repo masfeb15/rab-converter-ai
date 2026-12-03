@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import type { RabDoc, RabRow, Validation } from "./types";
+import { computeLayout, mult } from "./scopes";
 
 const NAVY = "FF0F2557", SEC = "FFDBE4F5", GRP = "FFEEF3FB";
 const RP = '"Rp" #,##0;[Red]-"Rp" #,##0;"-"';
@@ -39,11 +40,11 @@ export async function buildWorkbook(doc: RabDoc, v: Validation): Promise<ExcelJS
   doc.rows.forEach((r, i) => pos.set(r.id, first + i));
   const last = first + doc.rows.length - 1;
   const rowsIdx = doc.rows.map((r, i) => ({ r, i }));
-  const nextBoundary = (i: number, kinds: string[]) => {
-    const n = rowsIdx.find((x) => x.i > i && kinds.includes(x.r.kind));
-    return n ? first + n.i - 1 : last;
-  };
-  const sectionRowsOfDoc: RabRow[] = [];
+  const L = computeLayout(doc.rows);
+  const scopeOf = new Map(L.scopes.map((x) => [x.id, x]));
+  const xrow = (i: number) => first + i;
+  const runSum = (run: [number, number]) => `SUMIF(G${xrow(run[0])}:G${xrow(run[1])},"item",F${xrow(run[0])}:F${xrow(run[1])})`;
+  const sectionRowsOfDoc: RabRow[] = L.top.map((id) => doc.rows.find((x) => x.id === id)!);
 
   for (const { r, i } of rowsIdx) {
     const xr = pos.get(r.id)!;
@@ -52,13 +53,16 @@ export async function buildWorkbook(doc: RabDoc, v: Validation): Promise<ExcelJS
     if (r.kind === "item") {
       row.getCell(3).value = r.vol; row.getCell(4).value = r.unit; row.getCell(5).value = r.price;
       // Formula aktif bila vol & harga ada; selain itu pertahankan total sumber.
-      row.getCell(6).value = r.vol != null && r.price != null ? { formula: `C${xr}*E${xr}`, result: r.vol * r.price } : r.total;
+      row.getCell(6).value = r.vol != null && r.price != null ? { formula: `C${xr}*E${xr}`, result: Math.round(r.vol * r.price * 100) / 100 } : r.total;
     } else if (r.kind === "group" || r.kind === "section") {
-      const end = nextBoundary(i, r.kind === "section" ? ["section"] : ["section", "group"]);
-      row.getCell(6).value = end >= xr + 1 ? { formula: `SUMIF(G${xr + 1}:G${end},"item",F${xr + 1}:F${end})`, result: v.sectionSums[r.id] ?? 0 } : 0;
+      const sc = scopeOf.get(r.id)!;
+      const parts = [...(sc.run ? [runSum(sc.run)] : []), ...sc.children.map((cid) => `F${xrow(doc.rows.findIndex((x) => x.id === cid))}`)];
+      const sum = parts.length ? parts.join("+") : "0";
+      const m = mult(r);
+      if (m > 1) { row.getCell(3).value = m; row.getCell(4).value = "ruang"; }
+      row.getCell(6).value = { formula: m > 1 ? `(${sum})*C${xr}` : sum, result: v.sectionSums[r.id] ?? 0 };
       row.font = { bold: true };
       row.eachCell({ includeEmpty: true }, (c, col) => { if (col <= 6) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: r.kind === "section" ? SEC : GRP } }; });
-      if (r.kind === "section") sectionRowsOfDoc.push(r);
     } else if (r.kind === "heading") row.font = { bold: true, color: { argb: "FF334155" } };
     else row.font = { italic: true, color: { argb: "FF64748B" } };
     row.getCell(3).numFmt = "#,##0.00"; row.getCell(5).numFmt = RP; row.getCell(6).numFmt = RP;
@@ -74,7 +78,8 @@ export async function buildWorkbook(doc: RabDoc, v: Validation): Promise<ExcelJS
     ws.getCell(`F${rowN}`).value = { formula, result }; ws.getCell(`F${rowN}`).numFmt = RP;
     ws.getRow(rowN).font = { bold }; for (let c = 1; c <= 6; c++) ws.getRow(rowN).getCell(c).border = border;
   };
-  put(tr, "TOTAL SEBELUM PPN", `SUMIF(G${first}:G${last},"item",F${first}:F${last})`, v.grandComputed, true);
+  const grandParts = [...L.top.map((id) => `F${xrow(doc.rows.findIndex((x) => x.id === id))}`), ...(L.orphanRun ? [runSum(L.orphanRun)] : [])];
+  put(tr, "TOTAL SEBELUM PPN", grandParts.length ? grandParts.join("+") : "0", v.grandComputed, true);
   put(tr + 1, "PPN 11%", `ROUND(F${tr}*0.11,0)`, Math.round(v.grandComputed * 0.11));
   put(tr + 2, "TOTAL SETELAH PPN", `F${tr}+F${tr + 1}`, v.grandComputed + Math.round(v.grandComputed * 0.11), true);
   ws.getColumn("G").hidden = false;
@@ -88,19 +93,17 @@ export async function buildWorkbook(doc: RabDoc, v: Validation): Promise<ExcelJS
   sm.mergeCells("A1:C1"); sm.getCell("A1").value = "REKAPITULASI NILAI PEKERJAAN"; sm.getCell("A1").font = { bold: true, size: 14, color: { argb: NAVY } };
   sm.getRow(3).values = ["No", "Kelompok Pekerjaan", "Nilai"]; header(sm.getRow(3));
   let rr = 4;
-  const s0 = rr;
   for (const s of sectionRowsOfDoc) {
-    sm.getRow(rr).values = [s.no, s.desc, { formula: `'RAB DETAIL'!F${pos.get(s.id)}`, result: v.sectionSums[s.id] ?? 0 }];
+    sm.getRow(rr).values = [s.no, mult(s) > 1 ? `${s.desc} (× ${mult(s)} ruang)` : s.desc, { formula: `'RAB DETAIL'!F${pos.get(s.id)}`, result: v.sectionSums[s.id] ?? 0 }];
     sm.getCell(`C${rr}`).numFmt = RP; for (let c = 1; c <= 3; c++) sm.getRow(rr).getCell(c).border = border; rr++;
   }
   if (!sectionRowsOfDoc.length) { sm.getRow(rr).values = ["", "Seluruh pekerjaan", { formula: `'RAB DETAIL'!F${tr}`, result: v.grandComputed }]; sm.getCell(`C${rr}`).numFmt = RP; rr++; }
-  const s1 = rr - 1;
   const sline = (label: string, f: string, res: number, bold = false) => {
     sm.mergeCells(`A${rr}:B${rr}`); sm.getCell(`A${rr}`).value = label; sm.getCell(`A${rr}`).alignment = { horizontal: "right" };
     sm.getCell(`C${rr}`).value = { formula: f, result: res }; sm.getCell(`C${rr}`).numFmt = RP; sm.getRow(rr).font = { bold };
     for (let c = 1; c <= 3; c++) sm.getRow(rr).getCell(c).border = border; rr++;
   };
-  sline("TOTAL SEBELUM PPN", `SUM(C${s0}:C${s1})`, v.grandComputed, true);
+  sline("TOTAL SEBELUM PPN", `'RAB DETAIL'!F${tr}`, v.grandComputed, true);
   sline("PPN 11%", `ROUND(C${rr - 1}*0.11,0)`, Math.round(v.grandComputed * 0.11));
   sline("TOTAL SETELAH PPN", `C${rr - 2}+C${rr - 1}`, v.grandComputed + Math.round(v.grandComputed * 0.11), true);
   sm.pageSetup = { paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };

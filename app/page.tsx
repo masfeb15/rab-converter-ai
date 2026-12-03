@@ -132,6 +132,20 @@ export default function Home() {
             {current.printed.grandTotal != null && <p className="text-xs text-slate-500">Tercetak {fmtRp(current.printed.grandTotal)}</p>}
           </div>
           {v.grand.length > 0 && <ul className="md:col-span-4">{v.grand.map((g, i) => <li key={i} className={`text-sm ${g.level === "error" ? "text-red-600" : "text-amber-700"}`}>{g.message}</li>)}</ul>}
+          {v.suggestions.length > 0 && (
+            <div className="rounded-lg bg-blue-50 p-3 text-sm text-slate-700 md:col-span-4">
+              <p className="font-medium text-navy-900">Selisih ini kelipatan bulat dari satu bagian. Mungkin ada beberapa ruang identik yang rinciannya dicetak sekali.</p>
+              <p className="mt-0.5 text-xs text-slate-500">Cocokkan dengan dokumen asli sebelum menerapkan. Tidak ada angka yang diubah sampai Anda menekan tombolnya.</p>
+              <ul className="mt-2 space-y-1.5">
+                {v.suggestions.map((sg) => (
+                  <li key={sg.rowId} className="flex flex-wrap items-center gap-2">
+                    <span>{sg.title} dikalikan {sg.multiplier} ruang{sg.fromText ? " (sesuai teks di dokumen)" : ""}</span>
+                    <button className="btn btn-ghost !min-h-[36px]" onClick={() => { snap(); setRows(current.rows.map((r) => (r.id === sg.rowId ? { ...r, multiplier: sg.multiplier, edited: true } : r))); }}>Terapkan × {sg.multiplier}</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {level === "ok" && <p className="text-sm text-emerald-700 md:col-span-4">Semua perhitungan sesuai dengan dokumen.</p>}
         </section>
 
